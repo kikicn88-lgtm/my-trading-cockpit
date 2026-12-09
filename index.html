@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW" data-color-mode="tw">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <title>波段作戰室 — Swing Trading Cockpit</title>
+  <meta name="description" content="專為 iPhone 打造的台美股波段交易作戰室：部位風險計算機、持倉追蹤、移動停利、觀察雷達與波段績效覆盤。" />
+
+  <!-- iOS Safari Home Screen Web App (PWA) -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="波段作戰室" />
+  <meta name="theme-color" content="#0B0E11" />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+
+  <!-- Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark">
+          <img src="./icons/favicon.svg" alt="波段作戰室" />
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">波段作戰室</h1>
+          <div class="brand-sub">
+            <span id="header-market-tag">台股 TWD</span>
+            <span>·</span>
+            <span id="header-regime-tag">多頭進攻</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-install-guide" class="icon-btn" type="button" aria-label="加入 iPhone 主畫面教學" title="加入 iPhone 主畫面">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+            <polyline points="16 6 12 2 8 6"/>
+            <line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+        </button>
+        <button id="btn-quick-add" class="pill-btn" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19"/>
+            <line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          <span>建倉</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="app-main">
+      <!-- iPhone Install Hint Banner -->
+      <div id="install-banner" class="install-banner hidden" role="region" aria-label="iPhone 主畫面安裝提示">
+        <div class="install-banner-copy">
+          <strong>加到 iPhone 主畫面，像 App 一樣秒開</strong>
+          Safari 點「分享」→「加入主畫面」，即可全螢幕離線使用
+        </div>
+        <div class="install-banner-actions">
+          <button id="btn-banner-guide" class="btn-ghost-sm" type="button">步驟</button>
+          <button id="btn-banner-dismiss" class="btn-dismiss" type="button" aria-label="關閉提示">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 1: 總覽 -->
+      <section id="panel-overview" class="tab-panel active" aria-label="戰情總覽">
+        <div class="hero-card">
+          <div class="hero-top">
+            <div>
+              <div class="hero-label">
+                <span>波段總資金</span>
+                <button id="btn-edit-capital" class="edit-chip" type="button">調整資金</button>
+              </div>
+              <div id="hero-total-equity" class="hero-amount mono">NT$ 1,000,000</div>
+            </div>
+            <span id="hero-unrealized-badge" class="badge badge-neutral mono">0.00%</span>
+          </div>
+
+          <div class="hero-pnl-row">
+            <span class="muted">未實現損益</span>
+            <strong id="hero-unrealized-amt" class="mono">NT$ 0</strong>
+            <span class="muted">·</span>
+            <span class="muted">已實現</span>
+            <strong id="hero-realized-amt" class="mono">NT$ 0</strong>
+          </div>
+
+          <div class="hero-meters">
+            <div>
+              <div class="meter-head">
+                <span>總持股水位</span>
+                <span id="meter-exposure-pct" class="meter-val mono">0%</span>
+              </div>
+              <div class="meter-track">
+                <div id="meter-exposure-fill" class="meter-fill" style="width: 0%"></div>
+              </div>
+              <div id="meter-exposure-sub" class="meter-sub mono">上限 80%</div>
+            </div>
+            <div>
+              <div class="meter-head">
+                <span>總停損風險</span>
+                <span id="meter-risk-pct" class="meter-val mono">0.0%</span>
+              </div>
+              <div class="meter-track">
+                <div id="meter-risk-fill" class="meter-fill" style="width: 0%"></div>
+              </div>
+              <div id="meter-risk-sub" class="meter-sub mono">最大虧損 NT$ 0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI Strip -->
+        <div class="kpi-strip">
+          <div class="kpi-tile">
+            <div class="kpi-label">現役持倉</div>
+            <div id="kpi-pos-count" class="kpi-value mono">0 檔</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">波段勝率</div>
+            <div id="kpi-win-rate" class="kpi-value mono">--</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">累計 R 數</div>
+            <div id="kpi-total-r" class="kpi-value mono">0.0R</div>
+          </div>
+        </div>
+
+        <!-- Market Regime Thermometer -->
+        <div class="section-header">
+          <h2 class="section-title">大盤位階與倉位紀律</h2>
+        </div>
+        <div class="card">
+          <div class="regime-grid" role="group" aria-label="大盤市場位階">
+            <button class="regime-btn" data-regime="bull" type="button">
+              <span class="regime-name">多頭進攻</span>
+              <span class="regime-cap mono">上限 80%</span>
+            </button>
+            <button class="regime-btn" data-regime="range" type="button">
+              <span class="regime-name">區間震盪</span>
+              <span class="regime-cap mono">上限 50%</span>
+            </button>
+            <button class="regime-btn" data-regime="bear" type="button">
+              <span class="regime-name">空頭防守</span>
+              <span class="regime-cap mono">上限 20%</span>
+            </button>
+          </div>
+          <p id="regime-note" class="regime-note"></p>
+        </div>
+
+        <!-- Action Radar / Priority Alerts -->
+        <div class="section-header">
+          <h2 class="section-title">今日作戰提醒</h2>
+          <button id="btn-goto-positions" class="section-action" type="button">前往持倉 →</button>
+        </div>
+        <div id="overview-alerts" class="alert-list"></div>
+      </section>
+
+      <!-- TAB 2: 持倉與觀察 -->
+      <section id="panel-positions" class="tab-panel" aria-label="持倉與觀察清單">
+        <div class="segmented" role="tablist">
+          <button id="seg-positions" class="seg-btn active" type="button" role="tab" aria-selected="true">
+            <span>現役持倉</span>
+            <span id="seg-positions-count" class="seg-count mono">0</span>
+          </button>
+          <button id="seg-watchlist" class="seg-btn" type="button" role="tab" aria-selected="false">
+            <span>觀察雷達</span>
+            <span id="seg-watchlist-count" class="seg-count mono">0</span>
+          </button>
+        </div>
+
+        <div id="subpanel-positions">
+          <div id="positions-list" class="item-list"></div>
+        </div>
+
+        <div id="subpanel-watchlist" style="display: none;">
+          <div class="section-header" style="margin-top: 0;">
+            <h2 class="section-title">待觸發波段劇本</h2>
+            <button id="btn-add-watch" class="section-action" type="button">＋ 新增觀察股</button>
+          </div>
+          <div id="watchlist-list" class="item-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: 風控計算機 -->
+      <section id="panel-calculator" class="tab-panel" aria-label="波段風控與部位計算機">
+        <div class="card">
+          <div class="form-grid" style="margin-bottom: 12px;">
+            <div class="field" style="margin-bottom: 0;">
+              <label for="calc-symbol">標的代號（選填）</label>
+              <input id="calc-symbol" class="input mono" type="text" placeholder="如 2330 / NVDA" autocomplete="off" />
+            </div>
+            <div class="field" style="margin-bottom: 0;">
+              <label for="calc-name">標的名稱（選填）</label>
+              <input id="calc-name" class="input" type="text" placeholder="如 台積電" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label>
+              <span>單筆最大停損風險 (1R)</span>
+              <span id="calc-risk-amt-label" class="mono" style="color: var(--accent-strong);">NT$ 10,000</span>
+            </label>
+            <div class="chip-row" id="risk-pct-chips">
+              <button class="chip-btn mono" data-risk="0.5" type="button">0.5%</button>
+              <button class="chip-btn mono active" data-risk="1" type="button">1.0%</button>
+              <button class="chip-btn mono" data-risk="1.5" type="button">1.5%</button>
+              <button class="chip-btn mono" data-risk="2" type="button">2.0%</button>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="calc-entry">進場價</label>
+              <input id="calc-entry" class="input mono" type="number" inputmode="decimal" step="any" placeholder="0.00" />
+            </div>
+            <div class="field">
+              <label for="calc-stop">停損價</label>
+              <input id="calc-stop" class="input mono" type="number" inputmode="decimal" step="any" placeholder="0.00" />
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field" style="margin-bottom: 0;">
+              <label for="calc-target">目標價（選填）</label>
+              <input id="calc-target" class="input mono" type="number" inputmode="decimal" step="any" placeholder="預設 2R" />
+            </div>
+            <div class="field" style="margin-bottom: 0;">
+              <label for="calc-unit-mode">下單單位</label>
+              <select id="calc-unit-mode" class="input">
+                <option value="tw-lot">台股（整張優先）</option>
+                <option value="tw-odd">台股（含零股精算）</option>
+                <option value="us-share">美股（股）</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Calculation Result -->
+        <div class="calc-result-card">
+          <div class="calc-hero">
+            <div>
+              <div class="muted" style="font-size: 0.76rem;">建議買進部位</div>
+              <div id="res-shares-main" class="calc-shares mono">--</div>
+              <div id="res-shares-sub" class="calc-sub-shares mono">輸入進場價與停損價自動試算</div>
+            </div>
+            <span id="res-rr-badge" class="badge badge-neutral mono">R:R --</span>
+          </div>
+
+          <div class="calc-metrics">
+            <div class="calc-metric">
+              <div class="calc-metric-label">預估投入資金（佔總資金）</div>
+              <div id="res-cost" class="calc-metric-val mono">--</div>
+            </div>
+            <div class="calc-metric">
+              <div class="calc-metric-label">停損幅度 / 實際風險</div>
+              <div id="res-stop-pct" class="calc-metric-val mono">--</div>
+            </div>
+            <div class="calc-metric">
+              <div class="calc-metric-label">達目標預估淨利</div>
+              <div id="res-reward" class="calc-metric-val mono">--</div>
+            </div>
+            <div class="calc-metric">
+              <div class="calc-metric-label">單檔水位檢核</div>
+              <div id="res-cap-check" class="calc-metric-val mono">--</div>
+            </div>
+          </div>
+
+          <div class="r-ladder">
+            <div class="r-step">
+              <div class="r-step-tag mono">+1R 保本</div>
+              <div id="res-r1" class="r-step-price mono">--</div>
+              <div class="r-step-hint">停損移至成本</div>
+            </div>
+            <div class="r-step">
+              <div class="r-step-tag mono">+2R 減碼</div>
+              <div id="res-r2" class="r-step-price mono">--</div>
+              <div class="r-step-hint">獲利了結一半</div>
+            </div>
+            <div class="r-step">
+              <div class="r-step-tag mono">+3R 主升</div>
+              <div id="res-r3" class="r-step-price mono">--</div>
+              <div class="r-step-hint">沿均線移動停利</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pre-Trade Checklist -->
+        <div class="section-header">
+          <h2 class="section-title">進場前紀律檢核</h2>
+          <span id="checklist-progress" class="section-action mono">0 / 5</span>
+        </div>
+        <div class="card">
+          <div id="discipline-checklist" class="checklist"></div>
+          <div style="margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <button id="btn-calc-to-watch" class="btn-secondary" type="button">加入觀察雷達</button>
+            <button id="btn-calc-to-pos" class="btn-primary" type="button" disabled>確認轉入持倉</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: 覆盤與設定 -->
+      <section id="panel-journal" class="tab-panel" aria-label="交易覆盤與系統設定">
+        <div class="card">
+          <div class="section-header" style="margin: 0 0 8px;">
+            <h2 class="section-title">累計 R 倍數淨值曲線</h2>
+            <span id="journal-expectancy" class="badge badge-accent mono">期望值 --</span>
+          </div>
+          <div id="equity-curve-wrap" class="curve-wrap"></div>
+          <div class="pos-stats-row" style="margin-top: 12px;">
+            <div>
+              <div class="pos-stat-label">已平倉筆數</div>
+              <div id="stat-trade-count" class="pos-stat-val mono">0 筆</div>
+            </div>
+            <div>
+              <div class="pos-stat-label">勝率</div>
+              <div id="stat-win-rate" class="pos-stat-val mono">--</div>
+            </div>
+            <div>
+              <div class="pos-stat-label">平均盈虧比</div>
+              <div id="stat-avg-rr" class="pos-stat-val mono">--</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-header">
+          <h2 class="section-title">波段已平倉紀錄</h2>
+          <button id="btn-add-journal" class="section-action" type="button">＋ 手動補登</button>
+        </div>
+        <div id="journal-list" class="item-list"></div>
+
+        <!-- Settings Card -->
+        <div class="section-header">
+          <h2 class="section-title">作戰室設定與資料備份</h2>
+        </div>
+        <div class="card">
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">漲跌顏色習慣</div>
+              <div class="setting-desc">台股紅漲綠跌 / 美股綠漲紅跌</div>
+            </div>
+            <button id="btn-toggle-color" class="btn-card" style="padding: 0 12px;" type="button">紅漲綠跌</button>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">預設幣別與市場</div>
+              <div class="setting-desc">影響資金顯示與預設下單單位</div>
+            </div>
+            <button id="btn-toggle-currency" class="btn-card" style="padding: 0 12px;" type="button">台股 NT$</button>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">台股手續費折數與交易稅</div>
+              <div class="setting-desc" id="fee-desc-text">手續費 0.1425% × 6 折 ＋ 證交稅 0.3%</div>
+            </div>
+            <button id="btn-edit-fee" class="btn-card" style="padding: 0 12px;" type="button">設定</button>
+          </div>
+
+          <div class="setting-actions-grid">
+            <button id="btn-export-data" class="btn-card accent" type="button">匯出 JSON 備份</button>
+            <button id="btn-import-data" class="btn-card" type="button">匯入還原備份</button>
+            <button id="btn-load-demo" class="btn-card" type="button">載入示範資料</button>
+            <button id="btn-clear-all" class="btn-card danger" type="button">清空所有紀錄</button>
+          </div>
+          <input id="import-file-input" type="file" accept=".json,application/json" style="display: none;" />
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Bar (iPhone Thumb Zone) -->
+    <nav class="tabbar" aria-label="主導覽列">
+      <button class="tab-btn active" data-tab="overview" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20V10"/>
+          <path d="M18 20V4"/>
+          <path d="M6 20v-4"/>
+        </svg>
+        <span>總覽</span>
+      </button>
+      <button class="tab-btn" data-tab="positions" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="9" rx="1.5"/>
+          <rect x="14" y="3" width="7" height="5" rx="1.5"/>
+          <rect x="14" y="12" width="7" height="9" rx="1.5"/>
+          <rect x="3" y="16" width="7" height="5" rx="1.5"/>
+        </svg>
+        <span>持倉</span>
+      </button>
+      <button class="tab-btn" data-tab="calculator" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M12 7v5l3 3"/>
+        </svg>
+        <span>風控</span>
+      </button>
+      <button class="tab-btn" data-tab="journal" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+          <path d="M8 7h8"/>
+          <path d="M8 11h6"/>
+        </svg>
+        <span>覆盤</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Reusable Bottom Sheet Modal -->
+  <div id="sheet-backdrop" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="sheet-title" class="sheet-title">標題</h3>
+        <button id="sheet-close" class="icon-btn" style="width: 32px; height: 32px;" type="button" aria-label="關閉">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
