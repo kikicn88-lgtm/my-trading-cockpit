@@ -674,6 +674,52 @@ button {
   color: var(--accent-strong);
 }
 
+.filter-row {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.filter-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 99px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: all 0.15s ease;
+}
+
+.filter-chip.active {
+  background: var(--accent-soft);
+  border-color: rgba(229, 169, 60, 0.5);
+  color: var(--accent-strong);
+}
+
+.market-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--bg-control);
+  color: var(--text-secondary);
+}
+
+.market-pill.us {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7DD3FC;
+}
+
+.market-pill.hk {
+  background: rgba(229, 169, 60, 0.16);
+  color: var(--accent-strong);
+}
+
 /* ==========================================================================
    Position & Watchlist Cards
    ========================================================================== */

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-Hant-TW" data-color-mode="tw">
+<html lang="zh-Hant" data-color-mode="us">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
-  <title>波段作戰室 — Swing Trading Cockpit</title>
-  <meta name="description" content="專為 iPhone 打造的台美股波段交易作戰室：部位風險計算機、持倉追蹤、移動停利、觀察雷達與波段績效覆盤。" />
+  <title>波段作戰室 — 美股・港股 Swing Cockpit</title>
+  <meta name="description" content="專為 iPhone 打造的美股與港股波段交易作戰室：部位風險計算機、港股手數精算、持倉追蹤、移動停利、觀察雷達與波段績效覆盤。" />
 
   <!-- iOS Safari Home Screen Web App (PWA) -->
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -34,7 +34,7 @@
         <div class="brand-text">
           <h1 class="brand-title">波段作戰室</h1>
           <div class="brand-sub">
-            <span id="header-market-tag">台股 TWD</span>
+            <span id="header-market-tag">美股 · 港股 (USD)</span>
             <span>·</span>
             <span id="header-regime-tag">多頭進攻</span>
           </div>
@@ -84,20 +84,20 @@
           <div class="hero-top">
             <div>
               <div class="hero-label">
-                <span>波段總資金</span>
+                <span>波段總資金（美港合計）</span>
                 <button id="btn-edit-capital" class="edit-chip" type="button">調整資金</button>
               </div>
-              <div id="hero-total-equity" class="hero-amount mono">NT$ 1,000,000</div>
+              <div id="hero-total-equity" class="hero-amount mono">US$ 100,000</div>
             </div>
             <span id="hero-unrealized-badge" class="badge badge-neutral mono">0.00%</span>
           </div>
 
           <div class="hero-pnl-row">
             <span class="muted">未實現損益</span>
-            <strong id="hero-unrealized-amt" class="mono">NT$ 0</strong>
+            <strong id="hero-unrealized-amt" class="mono">US$ 0</strong>
             <span class="muted">·</span>
             <span class="muted">已實現</span>
-            <strong id="hero-realized-amt" class="mono">NT$ 0</strong>
+            <strong id="hero-realized-amt" class="mono">US$ 0</strong>
           </div>
 
           <div class="hero-meters">
@@ -119,7 +119,7 @@
               <div class="meter-track">
                 <div id="meter-risk-fill" class="meter-fill" style="width: 0%"></div>
               </div>
-              <div id="meter-risk-sub" class="meter-sub mono">最大虧損 NT$ 0</div>
+              <div id="meter-risk-sub" class="meter-sub mono">最大虧損 US$ 0</div>
             </div>
           </div>
         </div>
@@ -142,7 +142,7 @@
 
         <!-- Market Regime Thermometer -->
         <div class="section-header">
-          <h2 class="section-title">大盤位階與倉位紀律</h2>
+          <h2 class="section-title">美股 / 港股大盤位階與倉位紀律</h2>
         </div>
         <div class="card">
           <div class="regime-grid" role="group" aria-label="大盤市場位階">
@@ -183,6 +183,13 @@
           </button>
         </div>
 
+        <!-- Market Filter Chips -->
+        <div class="filter-row" id="market-filter-row" role="group" aria-label="市場篩選">
+          <button class="filter-chip active" data-filter="ALL" type="button">全部市場</button>
+          <button class="filter-chip" data-filter="US" type="button">美股 US</button>
+          <button class="filter-chip" data-filter="HK" type="button">港股 HK</button>
+        </div>
+
         <div id="subpanel-positions">
           <div id="positions-list" class="item-list"></div>
         </div>
@@ -199,21 +206,42 @@
       <!-- TAB 3: 風控計算機 -->
       <section id="panel-calculator" class="tab-panel" aria-label="波段風控與部位計算機">
         <div class="card">
+          <div class="form-grid" id="calc-market-row" style="margin-bottom: 12px; grid-template-columns: 1fr;">
+            <div class="field" style="margin-bottom: 0;">
+              <label for="calc-market">交易市場</label>
+              <select id="calc-market" class="input">
+                <option value="US">美股 US (USD)</option>
+                <option value="HK">港股 HK (HKD)</option>
+              </select>
+            </div>
+            <div class="field" id="calc-lot-wrap" style="margin-bottom: 0; display: none;">
+              <label for="calc-lot-size">港股每手股數</label>
+              <select id="calc-lot-size" class="input mono">
+                <option value="100">100 股/手（騰訊/阿里/美團）</option>
+                <option value="200">200 股/手（小米）</option>
+                <option value="400">400 股/手（匯豐）</option>
+                <option value="500">500 股/手（中移動/友邦）</option>
+                <option value="1000">1000 股/手</option>
+                <option value="50">50 股/手</option>
+              </select>
+            </div>
+          </div>
+
           <div class="form-grid" style="margin-bottom: 12px;">
             <div class="field" style="margin-bottom: 0;">
               <label for="calc-symbol">標的代號（選填）</label>
-              <input id="calc-symbol" class="input mono" type="text" placeholder="如 2330 / NVDA" autocomplete="off" />
+              <input id="calc-symbol" class="input mono" type="text" placeholder="如 NVDA / 0700.HK" autocomplete="off" />
             </div>
             <div class="field" style="margin-bottom: 0;">
               <label for="calc-name">標的名稱（選填）</label>
-              <input id="calc-name" class="input" type="text" placeholder="如 台積電" autocomplete="off" />
+              <input id="calc-name" class="input" type="text" placeholder="如 輝達 / 騰訊" autocomplete="off" />
             </div>
           </div>
 
           <div class="field">
             <label>
               <span>單筆最大停損風險 (1R)</span>
-              <span id="calc-risk-amt-label" class="mono" style="color: var(--accent-strong);">NT$ 10,000</span>
+              <span id="calc-risk-amt-label" class="mono" style="color: var(--accent-strong);">US$ 1,000</span>
             </label>
             <div class="chip-row" id="risk-pct-chips">
               <button class="chip-btn mono" data-risk="0.5" type="button">0.5%</button>
@@ -234,19 +262,9 @@
             </div>
           </div>
 
-          <div class="form-grid">
-            <div class="field" style="margin-bottom: 0;">
-              <label for="calc-target">目標價（選填）</label>
-              <input id="calc-target" class="input mono" type="number" inputmode="decimal" step="any" placeholder="預設 2R" />
-            </div>
-            <div class="field" style="margin-bottom: 0;">
-              <label for="calc-unit-mode">下單單位</label>
-              <select id="calc-unit-mode" class="input">
-                <option value="tw-lot">台股（整張優先）</option>
-                <option value="tw-odd">台股（含零股精算）</option>
-                <option value="us-share">美股（股）</option>
-              </select>
-            </div>
+          <div class="field" style="margin-bottom: 0;">
+            <label for="calc-target">目標價（選填，留空預設 2R）</label>
+            <input id="calc-target" class="input mono" type="number" inputmode="decimal" step="any" placeholder="預設 2R" />
           </div>
         </div>
 
@@ -351,23 +369,23 @@
           <div class="setting-row">
             <div>
               <div class="setting-title">漲跌顏色習慣</div>
-              <div class="setting-desc">台股紅漲綠跌 / 美股綠漲紅跌</div>
+              <div class="setting-desc">美港綠漲紅跌（預設）/ 紅漲綠跌</div>
             </div>
-            <button id="btn-toggle-color" class="btn-card" style="padding: 0 12px;" type="button">紅漲綠跌</button>
+            <button id="btn-toggle-color" class="btn-card" style="padding: 0 12px;" type="button">綠漲紅跌</button>
           </div>
 
           <div class="setting-row">
             <div>
-              <div class="setting-title">預設幣別與市場</div>
-              <div class="setting-desc">影響資金顯示與預設下單單位</div>
+              <div class="setting-title">總資金計價幣別</div>
+              <div class="setting-desc">美股與港股部位自動依匯率折算統計</div>
             </div>
-            <button id="btn-toggle-currency" class="btn-card" style="padding: 0 12px;" type="button">台股 NT$</button>
+            <button id="btn-toggle-currency" class="btn-card" style="padding: 0 12px;" type="button">美元 US$</button>
           </div>
 
           <div class="setting-row">
             <div>
-              <div class="setting-title">台股手續費折數與交易稅</div>
-              <div class="setting-desc" id="fee-desc-text">手續費 0.1425% × 6 折 ＋ 證交稅 0.3%</div>
+              <div class="setting-title">匯率與港股稅費設定</div>
+              <div class="setting-desc" id="fee-desc-text">USD/HKD 7.78 · 港股印花稅 0.1% 雙邊</div>
             </div>
             <button id="btn-edit-fee" class="btn-card" style="padding: 0 12px;" type="button">設定</button>
           </div>

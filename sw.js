@@ -1,4 +1,4 @@
-const CACHE_NAME = 'trading-cockpit-v1';
+const CACHE_NAME = 'trading-cockpit-v2';
 const ASSETS = [
   './',
   './index.html',

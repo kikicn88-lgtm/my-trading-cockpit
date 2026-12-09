@@ -1,148 +1,162 @@
 /* ==========================================================================
-   波段作戰室 — Swing Trading Cockpit
-   Core state, financial math, iPhone-first UI rendering & offline storage
+   波段作戰室 — 美股・港股 Swing Trading Cockpit
+   Dual-market (US / HK) FX-aware risk management, HK board-lot sizing & offline PWA
    ========================================================================== */
 
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'swing_trading_cockpit_v1';
+  const STORAGE_KEY = 'swing_trading_cockpit_ushk_v2';
 
   const REGIMES = {
     bull: {
       label: '多頭進攻',
       capPct: 80,
-      note: '大盤站穩月線且均線多頭排列：可積極佈局強勢突破股，總持股水位上限 80%，單筆風險 1%～1.5%。'
+      note: 'SPY/QQQ 與恒指/科指站穩 20EMA 多頭排列：可積極佈局強勢突破與 VCP 型態，總持股水位上限 80%，單筆風險 1%～1.5%。'
     },
     range: {
       label: '區間震盪',
       capPct: 50,
-      note: '指數高檔箱型整理、類股輪動快：不追高、逢支撐低接，總持股水位控制在 50% 以內，達 +1.5R～+2R 適度減碼。'
+      note: '指數高檔箱型整理、板塊輪動快：不追高、逢支撐回測佈局，總持股控制在 50% 以內，達 +1.5R～+2R 適度減碼鎖利。'
     },
     bear: {
       label: '空頭防守',
       capPct: 20,
-      note: '大盤跌破季線或波動劇烈：保留現金為主，總持股不超過 20%，僅做極高勝率反彈並嚴守 0.5% 停損紀律。'
+      note: '指數跌破 50MA 或波動率（VIX）飆升：現金為王，總持股不超過 20%，僅做極高盈虧比反彈並嚴守 0.5% 停損紀律。'
     }
   };
 
   const DISCIPLINE_ITEMS = [
-    '大盤位階與類股強弱方向一致，未逆勢接刀',
-    'K 線型態明確（突破箱型 / 回測均線有撐）且量價配合',
-    '停損價位已定在結構支撐下方，單筆風險未超標',
-    '股價未過度乖離 20MA，進場點具備至少 1:2 賺賠比',
-    '已確認近期財報、法說會與除權息等跳空事件風險'
+    '美股大盤 (SPY/QQQ) 或港股恒指/科指趨勢配合，未逆勢接刀',
+    'K 線型態明確（VCP / 箱型突破 / 回測 20EMA）且成交量配合',
+    '停損位設在結構支撐下方，單筆風險嚴控在 1R 預算內',
+    '股價未過度乖離均線，進場點具備至少 1:2 風險報酬比',
+    '已確認財報（Earnings）、FOMC/CPI 或重大業績公佈跳空風險'
   ];
 
-  const STRATEGY_TAGS = ['箱型突破', '回測月線', '強勢股拉回', '底部轉強', '趨勢加碼', '紀律停損'];
+  const STRATEGY_TAGS = ['VCP突破', '箱型突破', '回測20EMA', '財報後缺口', '強勢股拉回', '紀律停損'];
 
   function createDemoState() {
     const today = new Date().toISOString().slice(0, 10);
     return {
       settings: {
-        capital: 1500000,
-        currency: 'TWD',
-        colorMode: 'tw',
+        capital: 100000,
+        currency: 'USD', // Primary account display currency: 'USD' | 'HKD'
+        colorMode: 'us', // 'us' (綠漲紅跌) | 'tw' (紅漲綠跌)
         regime: 'bull',
-        feeDiscount: 0.6,
-        includeFees: true,
+        fxRate: 7.78, // 1 USD = 7.78 HKD
+        includeHkCosts: true,
         bannerDismissed: false
       },
       positions: [
         {
-          id: 'pos-demo-1',
-          symbol: '2330',
-          name: '台積電',
-          shares: 300,
-          entry: 985,
-          current: 1045,
-          initialStop: 945,
-          stop: 990,
-          target: 1105,
-          entryDate: '2026-11-24',
-          strategy: '箱型突破',
+          id: 'pos-demo-us1',
+          market: 'US',
+          symbol: 'NVDA',
+          name: '輝達',
+          shares: 150,
+          lotSize: 1,
+          entry: 132.5,
+          current: 143.2,
+          initialStop: 124.5,
+          stop: 133.5,
+          target: 156.0,
+          entryDate: '2026-11-22',
+          strategy: 'VCP突破',
           note: '帶量突破整理平台，已將停損上移至成本上方鎖利'
         },
         {
-          id: 'pos-demo-2',
-          symbol: '2454',
-          name: '聯發科',
-          shares: 250,
-          entry: 1280,
-          current: 1315,
-          initialStop: 1225,
-          stop: 1225,
-          target: 1410,
-          entryDate: '2026-12-02',
-          strategy: '回測月線',
-          note: '量縮回測 20MA 出現下影線承接，跌破 1225 嚴格停損'
+          id: 'pos-demo-hk1',
+          market: 'HK',
+          symbol: '0700.HK',
+          name: '騰訊控股',
+          shares: 300,
+          lotSize: 100,
+          entry: 408.0,
+          current: 426.4,
+          initialStop: 390.0,
+          stop: 390.0,
+          target: 462.0,
+          entryDate: '2026-12-01',
+          strategy: '回測20EMA',
+          note: '3 手（每手 100 股），回測 20EMA 縮量止跌轉強，跌破 390 嚴格停損'
         }
       ],
       watchlist: [
         {
-          id: 'watch-demo-1',
-          symbol: '2382',
-          name: '廣達',
-          trigger: 308,
-          stop: 292,
-          target: 348,
-          note: '觀察是否帶量站上 308 頸線，站上才出手'
+          id: 'watch-demo-us1',
+          market: 'US',
+          symbol: 'PLTR',
+          name: 'Palantir',
+          lotSize: 1,
+          trigger: 68.5,
+          stop: 63.0,
+          target: 82.0,
+          note: '觀察是否帶量突破 68.5 樞紐點，站上才出手'
         },
         {
-          id: 'watch-demo-2',
-          symbol: '3017',
-          name: '奇鋐',
-          trigger: 665,
-          stop: 630,
-          target: 750,
-          note: '散熱族群轉強，等縮量整理後突破介入'
+          id: 'watch-demo-hk1',
+          market: 'HK',
+          symbol: '1810.HK',
+          name: '小米集團',
+          lotSize: 200,
+          trigger: 29.8,
+          stop: 27.8,
+          target: 34.8,
+          note: '每手 200 股，等縮量整理末端帶量突破箱頂介入'
         }
       ],
       journal: [
         {
           id: 'j-demo-1',
-          symbol: '2308',
-          name: '台達電',
-          shares: 1000,
-          entry: 382,
-          exit: 416,
-          initialStop: 368,
-          pnl: 31815,
-          rMultiple: 2.43,
+          market: 'US',
+          symbol: 'META',
+          name: 'Meta Platforms',
+          shares: 30,
+          lotSize: 1,
+          entry: 562.0,
+          exit: 618.5,
+          initialStop: 538.0,
+          pnl: 1695,
+          rMultiple: 2.35,
           strategy: '箱型突破',
-          entryDate: '2026-10-18',
-          exitDate: '2026-11-02',
-          note: '突破後沿 5MA 上攻，跌破 10MA 獲利了結'
+          entryDate: '2026-10-16',
+          exitDate: '2026-11-04',
+          note: '突破後沿 10EMA 推進，跌破短期趨勢線獲利了結'
         },
         {
           id: 'j-demo-2',
-          symbol: '2317',
-          name: '鴻海',
-          shares: 2000,
-          entry: 212,
-          exit: 204.5,
-          initialStop: 205,
-          pnl: -16944,
-          rMultiple: -1.07,
+          market: 'HK',
+          symbol: '9988.HK',
+          name: '阿里巴巴',
+          shares: 500,
+          lotSize: 100,
+          entry: 96.5,
+          exit: 91.8,
+          initialStop: 91.5,
+          pnl: -2590,
+          rMultiple: -0.94,
           strategy: '紀律停損',
-          entryDate: '2026-11-05',
-          exitDate: '2026-11-11',
-          note: '假突破量能不足，觸及停損果斷出場未凹單'
+          entryDate: '2026-11-07',
+          exitDate: '2026-11-14',
+          note: '5 手進場後恒科指轉弱，觸及停損果斷出場未凹單'
         },
         {
           id: 'j-demo-3',
-          symbol: '3661',
-          name: '世芯-KY',
-          shares: 200,
-          entry: 2420,
-          exit: 2740,
-          initialStop: 2290,
-          pnl: 61522,
-          rMultiple: 2.46,
+          market: 'US',
+          symbol: 'MSFT',
+          name: '微軟',
+          shares: 40,
+          lotSize: 1,
+          entry: 418.0,
+          exit: 451.6,
+          initialStop: 402.0,
+          pnl: 1344,
+          rMultiple: 2.1,
           strategy: '強勢股拉回',
-          entryDate: '2026-11-14',
+          entryDate: '2026-11-18',
           exitDate: today,
-          note: '高價股改以 200 股零股嚴控 1R 風險，順利吃到主升段'
+          note: '財報後回測缺口支撐有效，順勢吃到波段主升'
         }
       ]
     };
@@ -151,12 +165,12 @@
   function createEmptyState() {
     return {
       settings: {
-        capital: 1000000,
-        currency: 'TWD',
-        colorMode: 'tw',
+        capital: 100000,
+        currency: 'USD',
+        colorMode: 'us',
         regime: 'bull',
-        feeDiscount: 0.6,
-        includeFees: true,
+        fxRate: 7.78,
+        includeHkCosts: true,
         bannerDismissed: false
       },
       positions: [],
@@ -187,6 +201,7 @@
   let state = loadState();
   let activeTab = 'overview';
   let activeSubTab = 'positions';
+  let marketFilter = 'ALL'; // 'ALL' | 'US' | 'HK'
   let calcRiskPct = 1;
   let checklistState = DISCIPLINE_ITEMS.map(() => false);
   let lastCalcResult = null;
@@ -201,7 +216,7 @@
   }
 
   /* ========================================================================
-     Formatting & Financial Calculations
+     Currency, FX Conversion & Financial Calculations
      ======================================================================== */
 
   function escapeHtml(str) {
@@ -213,27 +228,44 @@
       .replace(/'/g, '&#39;');
   }
 
-  function currencyPrefix() {
-    return state.settings.currency === 'USD' ? 'US$\u00A0' : 'NT$\u00A0';
+  function marketCurrency(market) {
+    return market === 'HK' ? 'HKD' : 'USD';
   }
 
-  function formatMoney(val, showSign = false) {
+  function currencyPrefix(curr) {
+    const c = curr || state.settings.currency;
+    return c === 'HKD' ? 'HK$\u00A0' : 'US$\u00A0';
+  }
+
+  function convertCurrency(amount, fromCurr, toCurr) {
+    const val = Number(amount) || 0;
+    if (fromCurr === toCurr) return val;
+    const fx = Number(state.settings.fxRate) || 7.78;
+    if (fromCurr === 'USD' && toCurr === 'HKD') return val * fx;
+    if (fromCurr === 'HKD' && toCurr === 'USD') return val / fx;
+    return val;
+  }
+
+  function formatMoney(val, showSign = false, curr = null) {
     const num = Number(val) || 0;
     const abs = Math.abs(num);
-    const decimals = state.settings.currency === 'USD' ? 2 : 0;
+    const targetCurr = curr || state.settings.currency;
+    const decimals = abs >= 10000 ? 0 : 2;
     const formatted = abs.toLocaleString('en-US', {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals
     });
     const sign = num > 0 ? (showSign ? '+' : '') : num < 0 ? '-' : '';
-    return `${sign}${currencyPrefix()}${formatted}`;
+    return `${sign}${currencyPrefix(targetCurr)}${formatted}`;
   }
 
   function formatPrice(val) {
     const num = Number(val);
     if (!Number.isFinite(num)) return '--';
-    if (Math.abs(num) >= 1000) return num.toLocaleString('en-US', { maximumFractionDigits: 1 });
-    return Number(num.toFixed(2)).toString();
+    return Number(num.toFixed(2)).toLocaleString('en-US', {
+      minimumFractionDigits: num < 100 ? 2 : 1,
+      maximumFractionDigits: 2
+    });
   }
 
   function formatPct(val, showSign = false) {
@@ -249,32 +281,39 @@
     return `${sign}${num.toFixed(2)}R`;
   }
 
-  function formatSharesLabel(shares) {
+  function formatSharesLabel(shares, market, lotSize = 100) {
     const qty = Math.round(Number(shares) || 0);
-    if (state.settings.currency === 'USD') {
+    if (market === 'HK') {
+      const ls = Math.max(1, Number(lotSize) || 100);
+      if (qty >= ls && qty % ls === 0) {
+        const hands = qty / ls;
+        return `${hands} 手 (${qty.toLocaleString('en-US')} 股)`;
+      }
       return `${qty.toLocaleString('en-US')} 股`;
     }
-    if (qty >= 1000) {
-      const lots = Math.floor(qty / 1000);
-      const odd = qty % 1000;
-      return odd === 0 ? `${lots} 張 (${qty.toLocaleString('en-US')} 股)` : `${lots} 張 ${odd} 股`;
-    }
-    return `${qty.toLocaleString('en-US')} 股（零股）`;
+    return `${qty.toLocaleString('en-US')} 股`;
   }
 
-  function estimateRoundTripCost(entryVal, exitVal) {
-    if (state.settings.currency !== 'TWD' || !state.settings.includeFees) return 0;
-    const discount = Number(state.settings.feeDiscount) || 0.6;
-    const buyFee = entryVal * 0.001425 * discount;
-    const sellFee = exitVal * 0.001425 * discount;
-    const sellTax = exitVal * 0.003;
-    return buyFee + sellFee + sellTax;
+  function marketBadgeHtml(market) {
+    const m = market === 'HK' ? 'HK' : 'US';
+    return `<span class="market-pill ${m.toLowerCase()} mono">${m}</span>`;
+  }
+
+  // HKEX round-trip estimated cost: 0.1% stamp duty each side + ~0.0085% levies + 0.03% brokerage (~0.1385% per side)
+  function estimateRoundTripCost(entryVal, exitVal, market) {
+    if (market === 'HK' && state.settings.includeHkCosts) {
+      const ratePerSide = 0.001 + 0.000085 + 0.0003;
+      return (entryVal + exitVal) * ratePerSide;
+    }
+    return 0;
   }
 
   function calcPositionMetrics(pos) {
+    const mkt = pos.market === 'HK' ? 'HK' : 'US';
+    const curr = marketCurrency(mkt);
     const cost = pos.entry * pos.shares;
     const marketValue = pos.current * pos.shares;
-    const fees = estimateRoundTripCost(cost, marketValue);
+    const fees = estimateRoundTripCost(cost, marketValue, mkt);
     const pnl = marketValue - cost - fees;
     const pnlPct = cost > 0 ? (pnl / cost) * 100 : 0;
     const initialUnitRisk = Math.max(0.0001, pos.entry - (pos.initialStop ?? pos.stop));
@@ -282,8 +321,9 @@
     const openRisk = Math.max(0, (pos.entry - pos.stop) * pos.shares);
     const lockedProfit = pos.stop >= pos.entry;
     const distToStopPct = pos.current > 0 ? ((pos.current - pos.stop) / pos.current) * 100 : 0;
-    const distToTargetPct = pos.target && pos.current > 0 ? ((pos.target - pos.current) / pos.current) * 100 : null;
     return {
+      market: mkt,
+      curr,
       cost,
       marketValue,
       pnl,
@@ -291,18 +331,18 @@
       currentR,
       openRisk,
       lockedProfit,
-      distToStopPct,
-      distToTargetPct
+      distToStopPct
     };
   }
 
   function calcJournalStats() {
     const trades = state.journal;
+    const acctCurr = state.settings.currency;
     if (!trades.length) {
       return {
         count: 0,
         winRate: null,
-        totalPnl: 0,
+        totalPnlBase: 0,
         totalR: 0,
         avgRR: null,
         expectancy: null
@@ -312,14 +352,16 @@
     let winRSum = 0;
     let lossCount = 0;
     let lossRSum = 0;
-    let totalPnl = 0;
+    let totalPnlBase = 0;
     let totalR = 0;
 
     trades.forEach((t) => {
-      totalPnl += Number(t.pnl) || 0;
+      const tCurr = marketCurrency(t.market);
+      const nativePnl = Number(t.pnl) || 0;
+      totalPnlBase += convertCurrency(nativePnl, tCurr, acctCurr);
       const r = Number(t.rMultiple) || 0;
       totalR += r;
-      if ((Number(t.pnl) || 0) > 0) {
+      if (nativePnl > 0) {
         wins += 1;
         winRSum += r;
       } else {
@@ -337,7 +379,7 @@
     return {
       count: trades.length,
       winRate,
-      totalPnl,
+      totalPnlBase,
       totalR,
       avgRR,
       expectancy
@@ -380,7 +422,7 @@
   });
 
   /* ========================================================================
-     Tab & Sub-tab Navigation
+     Tab, Sub-tab & Market Filter Navigation
      ======================================================================== */
 
   function switchTab(tabName) {
@@ -393,6 +435,7 @@
     });
     window.scrollTo({ top: 0, behavior: 'instant' });
     if (tabName === 'calculator') {
+      syncCalculatorMarketUI();
       updateCalculator();
     }
   }
@@ -419,36 +462,38 @@
     switchTab('positions');
   });
 
+  document.querySelectorAll('#market-filter-row .filter-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      marketFilter = chip.dataset.filter;
+      document.querySelectorAll('#market-filter-row .filter-chip').forEach((c) =>
+        c.classList.toggle('active', c === chip)
+      );
+      renderPositions();
+      renderWatchlist();
+    });
+  });
+
   /* ========================================================================
      Render All Views
      ======================================================================== */
 
   function applySettingsToDom() {
     document.documentElement.setAttribute('data-color-mode', state.settings.colorMode);
-    const marketLabel = state.settings.currency === 'USD' ? '美股 USD' : '台股 TWD';
     const regimeObj = REGIMES[state.settings.regime] || REGIMES.bull;
-    document.getElementById('header-market-tag').textContent = marketLabel;
+    document.getElementById('header-market-tag').textContent = `美股 · 港股 (${state.settings.currency})`;
     document.getElementById('header-regime-tag').textContent = regimeObj.label;
 
     document.getElementById('btn-toggle-color').textContent =
-      state.settings.colorMode === 'tw' ? '紅漲綠跌' : '綠漲紅跌';
+      state.settings.colorMode === 'us' ? '綠漲紅跌' : '紅漲綠跌';
     document.getElementById('btn-toggle-currency').textContent =
-      state.settings.currency === 'USD' ? '美股 US$' : '台股 NT$';
+      state.settings.currency === 'HKD' ? '港幣 HK$' : '美元 US$';
 
-    const feeText = state.settings.includeFees
-      ? `手續費 0.1425% × ${(state.settings.feeDiscount * 10).toFixed(1).replace(/\.0$/, '')} 折 ＋ 證交稅 0.3%`
-      : '已關閉台股交易成本估算';
+    const fxStr = (Number(state.settings.fxRate) || 7.78).toFixed(2);
+    const feeText = state.settings.includeHkCosts
+      ? `USD/HKD ${fxStr} · 港股印花稅 0.1% 雙邊估算`
+      : `USD/HKD ${fxStr} · 已關閉港股稅費估算`;
     document.getElementById('fee-desc-text').textContent = feeText;
 
-    // Default unit mode in calculator matches currency
-    const unitSelect = document.getElementById('calc-unit-mode');
-    if (state.settings.currency === 'USD' && unitSelect.value !== 'us-share') {
-      unitSelect.value = 'us-share';
-    } else if (state.settings.currency === 'TWD' && unitSelect.value === 'us-share') {
-      unitSelect.value = 'tw-lot';
-    }
-
-    // Install banner: hide if already standalone PWA or dismissed
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       window.navigator.standalone === true;
@@ -457,39 +502,40 @@
   }
 
   function renderOverview() {
+    const acctCurr = state.settings.currency;
     const capital = Number(state.settings.capital) || 0;
     const regime = REGIMES[state.settings.regime] || REGIMES.bull;
     const jStats = calcJournalStats();
 
-    let totalMarketVal = 0;
-    let totalUnrealized = 0;
-    let totalOpenRisk = 0;
+    let totalMarketValBase = 0;
+    let totalUnrealizedBase = 0;
+    let totalOpenRiskBase = 0;
 
     state.positions.forEach((pos) => {
       const m = calcPositionMetrics(pos);
-      totalMarketVal += m.marketValue;
-      totalUnrealized += m.pnl;
-      totalOpenRisk += m.openRisk;
+      totalMarketValBase += convertCurrency(m.marketValue, m.curr, acctCurr);
+      totalUnrealizedBase += convertCurrency(m.pnl, m.curr, acctCurr);
+      totalOpenRiskBase += convertCurrency(m.openRisk, m.curr, acctCurr);
     });
 
-    const totalEquity = capital + totalUnrealized;
-    const unrealizedPct = capital > 0 ? (totalUnrealized / capital) * 100 : 0;
-    const exposurePct = totalEquity > 0 ? (totalMarketVal / totalEquity) * 100 : 0;
-    const openRiskPct = totalEquity > 0 ? (totalOpenRisk / totalEquity) * 100 : 0;
+    const totalEquity = capital + totalUnrealizedBase;
+    const unrealizedPct = capital > 0 ? (totalUnrealizedBase / capital) * 100 : 0;
+    const exposurePct = totalEquity > 0 ? (totalMarketValBase / totalEquity) * 100 : 0;
+    const openRiskPct = totalEquity > 0 ? (totalOpenRiskBase / totalEquity) * 100 : 0;
 
-    document.getElementById('hero-total-equity').textContent = formatMoney(totalEquity);
+    document.getElementById('hero-total-equity').textContent = formatMoney(totalEquity, false, acctCurr);
 
     const badge = document.getElementById('hero-unrealized-badge');
     badge.textContent = formatPct(unrealizedPct, true);
-    badge.className = `badge mono ${totalUnrealized > 0 ? 'badge-up' : totalUnrealized < 0 ? 'badge-down' : 'badge-neutral'}`;
+    badge.className = `badge mono ${totalUnrealizedBase > 0 ? 'badge-up' : totalUnrealizedBase < 0 ? 'badge-down' : 'badge-neutral'}`;
 
     const uEl = document.getElementById('hero-unrealized-amt');
-    uEl.textContent = formatMoney(totalUnrealized, true);
-    uEl.className = `mono ${totalUnrealized > 0 ? 'up' : totalUnrealized < 0 ? 'down' : ''}`;
+    uEl.textContent = formatMoney(totalUnrealizedBase, true, acctCurr);
+    uEl.className = `mono ${totalUnrealizedBase > 0 ? 'up' : totalUnrealizedBase < 0 ? 'down' : ''}`;
 
     const rEl = document.getElementById('hero-realized-amt');
-    rEl.textContent = formatMoney(jStats.totalPnl, true);
-    rEl.className = `mono ${jStats.totalPnl > 0 ? 'up' : jStats.totalPnl < 0 ? 'down' : ''}`;
+    rEl.textContent = formatMoney(jStats.totalPnlBase, true, acctCurr);
+    rEl.className = `mono ${jStats.totalPnlBase > 0 ? 'up' : jStats.totalPnlBase < 0 ? 'down' : ''}`;
 
     // Meters
     document.getElementById('meter-exposure-pct').textContent = `${exposurePct.toFixed(1)}%`;
@@ -499,16 +545,19 @@
     document.getElementById('meter-exposure-sub').textContent =
       exposurePct > regime.capPct
         ? `超出建議上限 ${regime.capPct}%`
-        : `${formatMoney(totalMarketVal)} / 上限 ${regime.capPct}%`;
+        : `${formatMoney(totalMarketValBase, false, acctCurr)} / 上限 ${regime.capPct}%`;
 
     document.getElementById('meter-risk-pct').textContent = `${openRiskPct.toFixed(2)}%`;
     const riskFill = document.getElementById('meter-risk-fill');
     riskFill.style.width = `${Math.min(100, (openRiskPct / 6) * 100)}%`;
     riskFill.classList.toggle('danger', openRiskPct > 4);
-    document.getElementById('meter-risk-sub').textContent = `最大虧損 ${formatMoney(totalOpenRisk)}`;
+    document.getElementById('meter-risk-sub').textContent = `最大虧損 ${formatMoney(totalOpenRiskBase, false, acctCurr)}`;
 
     // KPI Strip
-    document.getElementById('kpi-pos-count').textContent = `${state.positions.length} 檔`;
+    const usCount = state.positions.filter((p) => p.market !== 'HK').length;
+    const hkCount = state.positions.filter((p) => p.market === 'HK').length;
+    document.getElementById('kpi-pos-count').textContent =
+      state.positions.length > 0 ? `${usCount}美 ${hkCount}港` : '0 檔';
     document.getElementById('kpi-win-rate').textContent =
       jStats.winRate !== null ? `${jStats.winRate.toFixed(0)}%` : '--';
     const kpiR = document.getElementById('kpi-total-r');
@@ -592,7 +641,7 @@
       alertsEl.innerHTML = `
         <div class="alert-row">
           <div>
-            <div class="alert-title">所有倉位與風險均在紀律範圍內</div>
+            <div class="alert-title">美股與港股倉位皆在紀律範圍內</div>
             <div class="alert-desc">保持耐心等待高賺賠比波段訊號，切勿因無聊而交易。</div>
           </div>
           <span class="badge badge-accent">正常</span>
@@ -624,26 +673,32 @@
   function renderPositions() {
     document.getElementById('seg-positions-count').textContent = String(state.positions.length);
     const listEl = document.getElementById('positions-list');
+    const filtered = state.positions.filter((p) => {
+      if (marketFilter === 'ALL') return true;
+      return (p.market || 'US') === marketFilter;
+    });
 
-    if (!state.positions.length) {
+    if (!filtered.length) {
+      const scopeLabel = marketFilter === 'US' ? '美股' : marketFilter === 'HK' ? '港股' : '';
       listEl.innerHTML = `
         <div class="empty-state">
-          <strong>目前空手等待機會</strong>
-          <p>空手也是一種部位。可先到「風控」計算部位，或點下方直接建立波段持倉。</p>
+          <strong>目前無${scopeLabel}現役持倉</strong>
+          <p>空手也是一種部位。可先到「風控」計算部位，或點下方直接建立美股／港股波段持倉。</p>
           <button id="btn-empty-add-pos" class="pill-btn" type="button">＋ 建立新持倉</button>
         </div>
       `;
-      document.getElementById('btn-empty-add-pos').addEventListener('click', () => openPositionSheet());
+      document.getElementById('btn-empty-add-pos').addEventListener('click', () =>
+        openPositionSheet({ market: marketFilter === 'HK' ? 'HK' : 'US' })
+      );
       return;
     }
 
-    listEl.innerHTML = state.positions
+    listEl.innerHTML = filtered
       .map((pos) => {
         const m = calcPositionMetrics(pos);
         const dirClass = m.pnl > 0 ? 'up' : m.pnl < 0 ? 'down' : '';
         const badgeClass = m.pnl > 0 ? 'badge-up' : m.pnl < 0 ? 'badge-down' : 'badge-neutral';
 
-        // Price track coordinates
         const lowBound = Math.min(pos.stop, pos.entry, pos.current);
         const highBound = Math.max(pos.target || pos.entry * 1.15, pos.entry, pos.current);
         const span = Math.max(0.01, highBound - lowBound);
@@ -658,14 +713,15 @@
             <div class="pos-top">
               <div class="pos-identity">
                 <div class="pos-symbol-row">
+                  ${marketBadgeHtml(m.market)}
                   <span class="pos-symbol mono">${escapeHtml(pos.symbol)}</span>
                   <span class="pos-name">${escapeHtml(pos.name)}</span>
                   ${m.lockedProfit ? '<span class="badge badge-accent">已鎖利</span>' : ''}
                 </div>
-                <div class="pos-meta mono">${escapeHtml(formatSharesLabel(pos.shares))} · 均價 ${formatPrice(pos.entry)}</div>
+                <div class="pos-meta mono">${escapeHtml(formatSharesLabel(pos.shares, m.market, pos.lotSize))} · 均價 ${formatPrice(pos.entry)}</div>
               </div>
               <div class="pos-pnl-block">
-                <div class="pos-pnl-amt mono ${dirClass}">${formatMoney(m.pnl, true)}</div>
+                <div class="pos-pnl-amt mono ${dirClass}">${formatMoney(m.pnl, true, m.curr)}</div>
                 <div class="pos-pnl-sub">
                   <span class="badge ${badgeClass} mono">${formatPct(m.pnlPct, true)}</span>
                   <span class="mono ${dirClass}" style="font-weight: 700;">${formatR(m.currentR)}</span>
@@ -689,11 +745,11 @@
             <div class="pos-stats-row">
               <div>
                 <div class="pos-stat-label">目前市值</div>
-                <div class="pos-stat-val mono">${formatMoney(m.marketValue)}</div>
+                <div class="pos-stat-val mono">${formatMoney(m.marketValue, false, m.curr)}</div>
               </div>
               <div>
                 <div class="pos-stat-label">剩餘風險</div>
-                <div class="pos-stat-val mono">${m.openRisk > 0 ? formatMoney(m.openRisk) : '無風險'}</div>
+                <div class="pos-stat-val mono">${m.openRisk > 0 ? formatMoney(m.openRisk, false, m.curr) : '無風險'}</div>
               </div>
               <div>
                 <div class="pos-stat-label">距離停損</div>
@@ -727,35 +783,45 @@
   function renderWatchlist() {
     document.getElementById('seg-watchlist-count').textContent = String(state.watchlist.length);
     const listEl = document.getElementById('watchlist-list');
+    const filtered = state.watchlist.filter((w) => {
+      if (marketFilter === 'ALL') return true;
+      return (w.market || 'US') === marketFilter;
+    });
 
-    if (!state.watchlist.length) {
+    if (!filtered.length) {
+      const scopeLabel = marketFilter === 'US' ? '美股' : marketFilter === 'HK' ? '港股' : '';
       listEl.innerHTML = `
         <div class="empty-state">
-          <strong>觀察雷達目前是空的</strong>
-          <p>把盤後選出的口袋名單記在這裡，設好突破觸發價與停損價，盤中不用猶豫。</p>
+          <strong>${scopeLabel}觀察雷達目前是空的</strong>
+          <p>把盤後選出的美股／港股口袋名單記在這裡，設好觸發價與停損價，開盤直接執行。</p>
           <button id="btn-empty-add-watch" class="pill-btn" type="button">＋ 新增觀察股</button>
         </div>
       `;
-      document.getElementById('btn-empty-add-watch').addEventListener('click', () => openWatchSheet());
+      document.getElementById('btn-empty-add-watch').addEventListener('click', () =>
+        openWatchSheet({ market: marketFilter === 'HK' ? 'HK' : 'US' })
+      );
       return;
     }
 
-    listEl.innerHTML = state.watchlist
+    listEl.innerHTML = filtered
       .map((w) => {
+        const mkt = w.market === 'HK' ? 'HK' : 'US';
         const risk = w.trigger - w.stop;
         const reward = w.target ? w.target - w.trigger : 0;
         const rr = risk > 0 && reward > 0 ? (reward / risk).toFixed(2) : '--';
         const stopPct = w.trigger > 0 ? ((w.trigger - w.stop) / w.trigger) * 100 : 0;
+        const lotMeta = mkt === 'HK' ? ` · 每手 ${w.lotSize || 100} 股` : '';
 
         return `
           <article class="pos-card">
             <div class="pos-top">
               <div class="pos-identity">
                 <div class="pos-symbol-row">
+                  ${marketBadgeHtml(mkt)}
                   <span class="pos-symbol mono">${escapeHtml(w.symbol)}</span>
                   <span class="pos-name">${escapeHtml(w.name)}</span>
                 </div>
-                <div class="pos-meta mono">停損幅 -${stopPct.toFixed(1)}%</div>
+                <div class="pos-meta mono">停損幅 -${stopPct.toFixed(1)}%${lotMeta}</div>
               </div>
               <span class="badge badge-accent mono">R:R 1 : ${rr}</span>
             </div>
@@ -791,8 +857,14 @@
       btn.addEventListener('click', () => {
         const w = state.watchlist.find((item) => item.id === btn.dataset.id);
         if (!w) return;
+        const mkt = w.market === 'HK' ? 'HK' : 'US';
         const act = btn.dataset.wact;
         if (act === 'calc') {
+          document.getElementById('calc-market').value = mkt;
+          syncCalculatorMarketUI();
+          if (mkt === 'HK') {
+            document.getElementById('calc-lot-size').value = String(w.lotSize || 100);
+          }
           document.getElementById('calc-symbol').value = w.symbol;
           document.getElementById('calc-name').value = w.name;
           document.getElementById('calc-entry').value = w.trigger;
@@ -802,8 +874,10 @@
           showToast(`已帶入 ${w.symbol} ${w.name} 至風控計算機`);
         } else if (act === 'enter') {
           openPositionSheet({
+            market: mkt,
             symbol: w.symbol,
             name: w.name,
+            lotSize: w.lotSize || (mkt === 'HK' ? 100 : 1),
             entry: w.trigger,
             current: w.trigger,
             stop: w.stop,
@@ -851,6 +925,17 @@
     });
   }
 
+  function syncCalculatorMarketUI() {
+    const mkt = document.getElementById('calc-market').value;
+    const isHk = mkt === 'HK';
+    document.getElementById('calc-market-row').style.gridTemplateColumns = isHk ? '1fr 1fr' : '1fr';
+    document.getElementById('calc-lot-wrap').style.display = isHk ? 'flex' : 'none';
+  }
+
+  function getCalcSymbol() {
+    return document.getElementById('calc-symbol').value.trim().toUpperCase();
+  }
+
   function updateCalcCommitButton() {
     const allChecked = checklistState.every(Boolean);
     const btn = document.getElementById('btn-calc-to-pos');
@@ -858,14 +943,19 @@
   }
 
   function updateCalculator() {
-    const capital = Number(state.settings.capital) || 0;
-    const riskBudget = capital * (calcRiskPct / 100);
-    document.getElementById('calc-risk-amt-label').textContent = formatMoney(riskBudget);
+    const mkt = document.getElementById('calc-market').value === 'HK' ? 'HK' : 'US';
+    const tradeCurr = marketCurrency(mkt);
+    const acctCurr = state.settings.currency;
+    const capitalBase = Number(state.settings.capital) || 0;
+    const capitalInTradeCurr = convertCurrency(capitalBase, acctCurr, tradeCurr);
+    const riskBudgetTrade = capitalInTradeCurr * (calcRiskPct / 100);
+
+    document.getElementById('calc-risk-amt-label').textContent = formatMoney(riskBudgetTrade, false, tradeCurr);
 
     const entry = parseFloat(document.getElementById('calc-entry').value);
     const stop = parseFloat(document.getElementById('calc-stop').value);
     const rawTarget = parseFloat(document.getElementById('calc-target').value);
-    const unitMode = document.getElementById('calc-unit-mode').value;
+    const lotSize = mkt === 'HK' ? Math.max(1, parseInt(document.getElementById('calc-lot-size').value, 10) || 100) : 1;
 
     const mainEl = document.getElementById('res-shares-main');
     const subEl = document.getElementById('res-shares-sub');
@@ -890,59 +980,63 @@
 
     const riskPerShare = entry - stop;
     const target = Number.isFinite(rawTarget) && rawTarget > entry ? rawTarget : entry + riskPerShare * 2;
-    const rawShares = Math.floor(riskBudget / riskPerShare);
+    const rawShares = Math.floor(riskBudgetTrade / riskPerShare);
 
     let shares = rawShares;
     let mainText = '';
     let subText = '';
 
-    if (unitMode === 'tw-lot') {
-      const lots = Math.floor(rawShares / 1000);
-      if (lots >= 1) {
-        shares = lots * 1000;
-        mainText = `${lots} 張`;
-        subText = `共 ${shares.toLocaleString('en-US')} 股（整張下單）`;
+    if (mkt === 'HK') {
+      const hands = Math.floor(rawShares / lotSize);
+      if (hands >= 1) {
+        shares = hands * lotSize;
+        mainText = `${hands} 手`;
+        subText = `共 ${shares.toLocaleString('en-US')} 股（每手 ${lotSize} 股）`;
       } else {
-        shares = Math.max(0, rawShares);
-        mainText = `${shares.toLocaleString('en-US')} 股`;
-        subText = '風險預算不足 1 張，改用零股試算';
+        shares = 0;
+        const oneLotRisk = lotSize * riskPerShare;
+        mainText = '不足 1 手';
+        subText = `1 手停損需 ${formatMoney(oneLotRisk, false, 'HKD')}，超過預算`;
       }
-    } else if (unitMode === 'tw-odd') {
-      const lots = Math.floor(shares / 1000);
-      const odd = shares % 1000;
-      mainText = lots > 0 ? `${lots} 張 ${odd} 股` : `${shares.toLocaleString('en-US')} 股`;
-      subText = `精準合計 ${shares.toLocaleString('en-US')} 股`;
     } else {
+      shares = Math.max(0, rawShares);
       mainText = `${shares.toLocaleString('en-US')} 股`;
-      subText = '美股單股精算';
+      subText = '美股單股精算 (USD)';
     }
 
     const totalCost = shares * entry;
-    const costPct = capital > 0 ? (totalCost / capital) * 100 : 0;
+    const costPct = capitalInTradeCurr > 0 ? (totalCost / capitalInTradeCurr) * 100 : 0;
     const stopPct = (riskPerShare / entry) * 100;
     const actualRisk = shares * riskPerShare;
     const rr = (target - entry) / riskPerShare;
     const grossReward = shares * (target - entry);
-    const estFees = estimateRoundTripCost(totalCost, shares * target);
-    const netReward = grossReward - estFees;
+    const estFees = estimateRoundTripCost(totalCost, shares * target, mkt);
+    const netReward = shares > 0 ? grossReward - estFees : 0;
 
     mainEl.textContent = mainText;
     subEl.textContent = subText;
 
     rrBadge.textContent = `R:R 1 : ${rr.toFixed(2)}`;
-    rrBadge.className = `badge mono ${rr >= 2 ? 'badge-up' : rr >= 1.5 ? 'badge-accent' : 'badge-down'}`;
+    rrBadge.className = `badge mono ${rr >= 2 ? 'badge-up' : rr >= 1.5 ? 'badge-accent' : 'badge-warn'}`;
 
-    document.getElementById('res-cost').textContent = `${formatMoney(totalCost)} (${costPct.toFixed(1)}%)`;
-    document.getElementById('res-stop-pct').textContent = `-${stopPct.toFixed(1)}% / ${formatMoney(actualRisk)}`;
+    document.getElementById('res-cost').textContent =
+      shares > 0 ? `${formatMoney(totalCost, false, tradeCurr)} (${costPct.toFixed(1)}%)` : '--';
+    document.getElementById('res-stop-pct').textContent =
+      `-${stopPct.toFixed(1)}% / ${formatMoney(actualRisk, false, tradeCurr)}`;
 
     const rewardEl = document.getElementById('res-reward');
-    rewardEl.textContent = formatMoney(netReward, true);
+    rewardEl.textContent = shares > 0 ? formatMoney(netReward, true, tradeCurr) : '--';
     rewardEl.className = `calc-metric-val mono ${netReward > 0 ? 'up' : ''}`;
 
     const capEl = document.getElementById('res-cap-check');
-    if (costPct > 30) {
+    if (shares <= 0) {
+      capEl.textContent = '需收窄停損或加預算';
+      capEl.className = 'calc-metric-val mono';
+      capEl.style.color = '#FBBF24';
+    } else if (costPct > 30) {
       capEl.textContent = '單檔過重 (>30%)';
-      capEl.className = 'calc-metric-val mono down';
+      capEl.className = 'calc-metric-val mono';
+      capEl.style.color = '#FBBF24';
     } else if (costPct > 20) {
       capEl.textContent = '略高 (20~30%)';
       capEl.className = 'calc-metric-val mono';
@@ -957,13 +1051,13 @@
     document.getElementById('res-r2').textContent = formatPrice(entry + riskPerShare * 2);
     document.getElementById('res-r3').textContent = formatPrice(entry + riskPerShare * 3);
 
-    lastCalcResult = { entry, stop, target, shares };
+    lastCalcResult = { market: mkt, lotSize, entry, stop, target, shares };
     updateCalcCommitButton();
   }
 
   function renderEquityCurve() {
     const wrap = document.getElementById('equity-curve-wrap');
-    const trades = [...state.journal].reverse(); // chronological order
+    const trades = [...state.journal].reverse();
 
     if (!trades.length) {
       wrap.innerHTML = `<div style="height: 100%; display: grid; place-items: center; color: var(--text-muted); font-size: 0.8rem;">尚無已平倉紀錄，完成第一筆波段交易後自動繪製</div>`;
@@ -1037,7 +1131,7 @@
       listEl.innerHTML = `
         <div class="empty-state">
           <strong>尚無已平倉紀錄</strong>
-          <p>持倉按下「平倉覆盤」後會自動歸檔到這裡，幫你持續優化波段期望值。</p>
+          <p>持倉按下「平倉覆盤」後會自動歸檔到這裡，幫你持續優化美股／港股波段期望值。</p>
         </div>
       `;
       return;
@@ -1045,6 +1139,8 @@
 
     listEl.innerHTML = state.journal
       .map((t) => {
+        const mkt = t.market === 'HK' ? 'HK' : 'US';
+        const curr = marketCurrency(mkt);
         const pnl = Number(t.pnl) || 0;
         const dirClass = pnl > 0 ? 'up' : pnl < 0 ? 'down' : '';
         const badgeClass = pnl > 0 ? 'badge-up' : pnl < 0 ? 'badge-down' : 'badge-neutral';
@@ -1053,6 +1149,7 @@
             <div class="journal-head">
               <div>
                 <div class="pos-symbol-row">
+                  ${marketBadgeHtml(mkt)}
                   <span class="pos-symbol mono">${escapeHtml(t.symbol)}</span>
                   <span class="pos-name">${escapeHtml(t.name)}</span>
                 </div>
@@ -1060,13 +1157,13 @@
                 <div class="pos-meta mono">進 ${formatPrice(t.entry)} → 出 ${formatPrice(t.exit)}</div>
               </div>
               <div style="text-align: right;">
-                <div class="pos-pnl-amt mono ${dirClass}">${formatMoney(pnl, true)}</div>
+                <div class="pos-pnl-amt mono ${dirClass}">${formatMoney(pnl, true, curr)}</div>
                 <span class="badge ${badgeClass} mono" style="margin-top: 3px;">${formatR(t.rMultiple)}</span>
               </div>
             </div>
             <div class="journal-tags">
               ${t.strategy ? `<span class="badge badge-neutral">${escapeHtml(t.strategy)}</span>` : ''}
-              <span class="badge badge-neutral mono">${escapeHtml(formatSharesLabel(t.shares))}</span>
+              <span class="badge badge-neutral mono">${escapeHtml(formatSharesLabel(t.shares, mkt, t.lotSize))}</span>
               <button class="badge badge-neutral" data-jdel="${escapeHtml(t.id)}" type="button" style="margin-left: auto; color: var(--text-muted);">刪除</button>
             </div>
             ${t.note ? `<p class="journal-note">${escapeHtml(t.note)}</p>` : ''}
@@ -1092,6 +1189,7 @@
     renderWatchlist();
     renderChecklist();
     renderJournal();
+    syncCalculatorMarketUI();
     updateCalculator();
   }
 
@@ -1100,6 +1198,21 @@
      ======================================================================== */
 
   function openCapitalSheet() {
+    const isHkd = state.settings.currency === 'HKD';
+    const presets = isHkd
+      ? [
+          { val: 200000, label: '20 萬' },
+          { val: 500000, label: '50 萬' },
+          { val: 1000000, label: '100 萬' },
+          { val: 2000000, label: '200 萬' }
+        ]
+      : [
+          { val: 30000, label: '$30k' },
+          { val: 50000, label: '$50k' },
+          { val: 100000, label: '$100k' },
+          { val: 250000, label: '$250k' }
+        ];
+
     openSheet(
       '調整波段總資金',
       `
@@ -1109,10 +1222,7 @@
           <input id="inp-capital" class="input mono" type="number" inputmode="decimal" step="any" value="${state.settings.capital}" required />
         </div>
         <div class="chip-row" style="margin-top: 8px;">
-          <button class="chip-btn mono" data-cap="300000" type="button">30 萬</button>
-          <button class="chip-btn mono" data-cap="500000" type="button">50 萬</button>
-          <button class="chip-btn mono" data-cap="1000000" type="button">100 萬</button>
-          <button class="chip-btn mono" data-cap="3000000" type="button">300 萬</button>
+          ${presets.map((p) => `<button class="chip-btn mono" data-cap="${p.val}" type="button">${p.label}</button>`).join('')}
         </div>
         <button class="btn-primary" type="submit" style="margin-top: 8px;">儲存總資金</button>
       </form>
@@ -1139,24 +1249,38 @@
 
   function openPositionSheet(prefill = {}) {
     const today = new Date().toISOString().slice(0, 10);
+    const mkt = prefill.market === 'HK' ? 'HK' : 'US';
     openSheet(
-      '新增波段持倉',
+      '新增美股 / 港股持倉',
       `
       <form id="form-pos">
         <div class="form-grid">
           <div class="field">
-            <label for="pos-sym">股票代號</label>
-            <input id="pos-sym" class="input mono" type="text" placeholder="如 2330 / NVDA" value="${escapeHtml(prefill.symbol || '')}" required />
+            <label for="pos-mkt">市場</label>
+            <select id="pos-mkt" class="input">
+              <option value="US" ${mkt === 'US' ? 'selected' : ''}>美股 US (USD)</option>
+              <option value="HK" ${mkt === 'HK' ? 'selected' : ''}>港股 HK (HKD)</option>
+            </select>
           </div>
-          <div class="field">
-            <label for="pos-name">名稱</label>
-            <input id="pos-name" class="input" type="text" placeholder="如 台積電" value="${escapeHtml(prefill.name || '')}" required />
+          <div class="field" id="pos-lot-field" style="display: ${mkt === 'HK' ? 'flex' : 'none'};">
+            <label for="pos-lot">港股每手股數</label>
+            <input id="pos-lot" class="input mono" type="number" inputmode="numeric" value="${prefill.lotSize || 100}" />
           </div>
         </div>
         <div class="form-grid">
           <div class="field">
-            <label for="pos-shares">持股股數（1張=1000）</label>
-            <input id="pos-shares" class="input mono" type="number" inputmode="numeric" value="${prefill.shares || 1000}" required />
+            <label for="pos-sym">股票代號</label>
+            <input id="pos-sym" class="input mono" type="text" placeholder="NVDA / 0700.HK" value="${escapeHtml(prefill.symbol || '')}" required />
+          </div>
+          <div class="field">
+            <label for="pos-name">名稱</label>
+            <input id="pos-name" class="input" type="text" placeholder="輝達 / 騰訊" value="${escapeHtml(prefill.name || '')}" required />
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="pos-shares">總持股股數</label>
+            <input id="pos-shares" class="input mono" type="number" inputmode="numeric" value="${prefill.shares || (mkt === 'HK' ? 200 : 100)}" required />
           </div>
           <div class="field">
             <label for="pos-entry">進場均價</label>
@@ -1188,8 +1312,15 @@
       `
     );
 
+    const mktEl = document.getElementById('pos-mkt');
+    mktEl.addEventListener('change', () => {
+      document.getElementById('pos-lot-field').style.display = mktEl.value === 'HK' ? 'flex' : 'none';
+    });
+
     document.getElementById('form-pos').addEventListener('submit', (e) => {
       e.preventDefault();
+      const market = document.getElementById('pos-mkt').value === 'HK' ? 'HK' : 'US';
+      const lotSize = market === 'HK' ? Math.max(1, parseInt(document.getElementById('pos-lot').value, 10) || 100) : 1;
       const symbol = document.getElementById('pos-sym').value.trim().toUpperCase();
       const name = document.getElementById('pos-name').value.trim();
       const shares = parseInt(document.getElementById('pos-shares').value, 10);
@@ -1210,9 +1341,11 @@
 
       state.positions.unshift({
         id: `pos-${Date.now()}`,
+        market,
         symbol,
         name,
         shares,
+        lotSize,
         entry,
         current: prefill.current || entry,
         initialStop: stop,
@@ -1237,18 +1370,32 @@
   }
 
   function openWatchSheet(prefill = {}) {
+    const mkt = prefill.market === 'HK' ? 'HK' : 'US';
     openSheet(
-      '新增觀察雷達',
+      '新增美股 / 港股觀察雷達',
       `
       <form id="form-watch">
         <div class="form-grid">
           <div class="field">
+            <label for="w-mkt">市場</label>
+            <select id="w-mkt" class="input">
+              <option value="US" ${mkt === 'US' ? 'selected' : ''}>美股 US (USD)</option>
+              <option value="HK" ${mkt === 'HK' ? 'selected' : ''}>港股 HK (HKD)</option>
+            </select>
+          </div>
+          <div class="field" id="w-lot-field" style="display: ${mkt === 'HK' ? 'flex' : 'none'};">
+            <label for="w-lot">港股每手股數</label>
+            <input id="w-lot" class="input mono" type="number" inputmode="numeric" value="${prefill.lotSize || 100}" />
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
             <label for="w-sym">股票代號</label>
-            <input id="w-sym" class="input mono" type="text" placeholder="如 2382" value="${escapeHtml(prefill.symbol || '')}" required />
+            <input id="w-sym" class="input mono" type="text" placeholder="PLTR / 1810.HK" value="${escapeHtml(prefill.symbol || '')}" required />
           </div>
           <div class="field">
             <label for="w-name">名稱</label>
-            <input id="w-name" class="input" type="text" placeholder="如 廣達" value="${escapeHtml(prefill.name || '')}" required />
+            <input id="w-name" class="input" type="text" placeholder="Palantir / 小米" value="${escapeHtml(prefill.name || '')}" required />
           </div>
         </div>
         <div class="form-grid">
@@ -1267,15 +1414,22 @@
         </div>
         <div class="field">
           <label for="w-note">觀察重點</label>
-          <textarea id="w-note" class="input" placeholder="如：等帶量突破頸線再出手">${escapeHtml(prefill.note || '')}</textarea>
+          <textarea id="w-note" class="input" placeholder="如：等帶量突破樞紐點再出手">${escapeHtml(prefill.note || '')}</textarea>
         </div>
         <button class="btn-primary" type="submit" style="margin-top: 6px;">加入觀察雷達</button>
       </form>
       `
     );
 
+    const wMktEl = document.getElementById('w-mkt');
+    wMktEl.addEventListener('change', () => {
+      document.getElementById('w-lot-field').style.display = wMktEl.value === 'HK' ? 'flex' : 'none';
+    });
+
     document.getElementById('form-watch').addEventListener('submit', (e) => {
       e.preventDefault();
+      const market = document.getElementById('w-mkt').value === 'HK' ? 'HK' : 'US';
+      const lotSize = market === 'HK' ? Math.max(1, parseInt(document.getElementById('w-lot').value, 10) || 100) : 1;
       const symbol = document.getElementById('w-sym').value.trim().toUpperCase();
       const name = document.getElementById('w-name').value.trim();
       const trigger = parseFloat(document.getElementById('w-trigger').value);
@@ -1289,6 +1443,8 @@
 
       state.watchlist.unshift({
         id: `watch-${Date.now()}`,
+        market,
+        lotSize,
         symbol,
         name,
         trigger,
@@ -1337,7 +1493,7 @@
     const pos = state.positions.find((p) => p.id === id);
     if (!pos) return;
     const unitRisk = Math.max(0.01, pos.entry - (pos.initialStop ?? pos.stop));
-    const breakeven = Number((pos.entry * 1.005).toFixed(2));
+    const breakeven = Number((pos.entry * 1.003).toFixed(2));
     const plus1R = Number((pos.entry + unitRisk).toFixed(2));
     const plus2R = Number((pos.entry + unitRisk * 2).toFixed(2));
 
@@ -1436,15 +1592,18 @@
         return showToast('請確認平倉股數與出場價');
       }
 
+      const mkt = pos.market === 'HK' ? 'HK' : 'US';
       const entryVal = pos.entry * closeShares;
       const exitVal = exitPrice * closeShares;
-      const fees = estimateRoundTripCost(entryVal, exitVal);
+      const fees = estimateRoundTripCost(entryVal, exitVal, mkt);
       const pnl = exitVal - entryVal - fees;
       const unitRisk = Math.max(0.0001, pos.entry - (pos.initialStop ?? pos.stop));
       const rMultiple = (exitPrice - pos.entry) / unitRisk;
 
       state.journal.unshift({
         id: `j-${Date.now()}`,
+        market: mkt,
+        lotSize: pos.lotSize || (mkt === 'HK' ? 100 : 1),
         symbol: pos.symbol,
         name: pos.name,
         shares: closeShares,
@@ -1480,22 +1639,25 @@
       <form id="form-manual-j">
         <div class="form-grid">
           <div class="field">
-            <label for="mj-sym">代號</label>
-            <input id="mj-sym" class="input mono" type="text" placeholder="如 2330" required />
+            <label for="mj-mkt">市場</label>
+            <select id="mj-mkt" class="input">
+              <option value="US">美股 US (USD)</option>
+              <option value="HK">港股 HK (HKD)</option>
+            </select>
           </div>
           <div class="field">
-            <label for="mj-name">名稱</label>
-            <input id="mj-name" class="input" type="text" placeholder="如 台積電" required />
+            <label for="mj-shares">股數</label>
+            <input id="mj-shares" class="input mono" type="number" inputmode="numeric" value="100" required />
           </div>
         </div>
         <div class="form-grid">
           <div class="field">
-            <label for="mj-shares">股數</label>
-            <input id="mj-shares" class="input mono" type="number" inputmode="numeric" value="1000" required />
+            <label for="mj-sym">代號</label>
+            <input id="mj-sym" class="input mono" type="text" placeholder="NVDA / 0700.HK" required />
           </div>
           <div class="field">
-            <label for="mj-stop">原始停損價</label>
-            <input id="mj-stop" class="input mono" type="number" inputmode="decimal" step="any" required />
+            <label for="mj-name">名稱</label>
+            <input id="mj-name" class="input" type="text" placeholder="輝達 / 騰訊" required />
           </div>
         </div>
         <div class="form-grid">
@@ -1507,6 +1669,10 @@
             <label for="mj-exit">出場價</label>
             <input id="mj-exit" class="input mono" type="number" inputmode="decimal" step="any" required />
           </div>
+        </div>
+        <div class="field">
+          <label for="mj-stop">原始停損價</label>
+          <input id="mj-stop" class="input mono" type="number" inputmode="decimal" step="any" required />
         </div>
         <div class="field">
           <label for="mj-strategy">策略標籤</label>
@@ -1525,6 +1691,7 @@
 
     document.getElementById('form-manual-j').addEventListener('submit', (e) => {
       e.preventDefault();
+      const market = document.getElementById('mj-mkt').value === 'HK' ? 'HK' : 'US';
       const symbol = document.getElementById('mj-sym').value.trim().toUpperCase();
       const name = document.getElementById('mj-name').value.trim();
       const shares = parseInt(document.getElementById('mj-shares').value, 10);
@@ -1540,11 +1707,13 @@
 
       const entryVal = entry * shares;
       const exitVal = exit * shares;
-      const pnl = exitVal - entryVal - estimateRoundTripCost(entryVal, exitVal);
+      const pnl = exitVal - entryVal - estimateRoundTripCost(entryVal, exitVal, market);
       const rMultiple = (exit - entry) / (entry - stop);
 
       state.journal.unshift({
         id: `j-${Date.now()}`,
+        market,
+        lotSize: market === 'HK' ? 100 : 1,
         symbol,
         name,
         shares,
@@ -1567,19 +1736,19 @@
 
   function openFeeSettingsSheet() {
     openSheet(
-      '台股手續費與交易稅設定',
+      '匯率與港股稅費設定',
       `
       <form id="form-fee">
         <div class="field">
-          <label for="inp-fee-toggle">損益自動扣除手續費與證交稅 (0.3%)</label>
-          <select id="inp-fee-toggle" class="input">
-            <option value="yes" ${state.settings.includeFees ? 'selected' : ''}>開啟（推薦，貼近真實交割淨利）</option>
-            <option value="no" ${!state.settings.includeFees ? 'selected' : ''}>關閉（僅算價差）</option>
-          </select>
+          <label for="inp-fx-rate">USD / HKD 參考匯率（1 美元換多少港幣）</label>
+          <input id="inp-fx-rate" class="input mono" type="number" inputmode="decimal" step="0.01" min="7.5" max="8.2" value="${state.settings.fxRate}" required />
         </div>
         <div class="field">
-          <label for="inp-fee-disc">券商電子下單折數（如 6 折填 0.6，2.8 折填 0.28）</label>
-          <input id="inp-fee-disc" class="input mono" type="number" inputmode="decimal" step="0.01" min="0.1" max="1" value="${state.settings.feeDiscount}" required />
+          <label for="inp-hk-cost">港股自動扣除印花稅 (0.1% 雙邊) 與交易徵費</label>
+          <select id="inp-hk-cost" class="input">
+            <option value="yes" ${state.settings.includeHkCosts ? 'selected' : ''}>開啟（推薦，貼近真實交割淨利）</option>
+            <option value="no" ${!state.settings.includeHkCosts ? 'selected' : ''}>關閉（僅算價差）</option>
+          </select>
         </div>
         <button class="btn-primary" type="submit" style="margin-top: 6px;">儲存設定</button>
       </form>
@@ -1588,15 +1757,15 @@
 
     document.getElementById('form-fee').addEventListener('submit', (e) => {
       e.preventDefault();
-      state.settings.includeFees = document.getElementById('inp-fee-toggle').value === 'yes';
-      const disc = parseFloat(document.getElementById('inp-fee-disc').value);
-      if (Number.isFinite(disc) && disc > 0 && disc <= 1) {
-        state.settings.feeDiscount = disc;
+      const fx = parseFloat(document.getElementById('inp-fx-rate').value);
+      if (Number.isFinite(fx) && fx >= 7 && fx <= 9) {
+        state.settings.fxRate = fx;
       }
+      state.settings.includeHkCosts = document.getElementById('inp-hk-cost').value === 'yes';
       saveState();
       closeSheet();
       renderAll();
-      showToast('已更新交易成本設定');
+      showToast('已更新匯率與港股稅費設定');
     });
   }
 
@@ -1662,6 +1831,11 @@
   });
 
   // Calculator bindings
+  document.getElementById('calc-market').addEventListener('change', () => {
+    syncCalculatorMarketUI();
+    updateCalculator();
+  });
+
   document.querySelectorAll('#risk-pct-chips .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       calcRiskPct = parseFloat(btn.dataset.risk);
@@ -1672,18 +1846,22 @@
     });
   });
 
-  ['calc-entry', 'calc-stop', 'calc-target', 'calc-unit-mode'].forEach((id) => {
+  ['calc-entry', 'calc-stop', 'calc-target', 'calc-lot-size'].forEach((id) => {
     document.getElementById(id).addEventListener('input', updateCalculator);
     document.getElementById(id).addEventListener('change', updateCalculator);
   });
 
   document.getElementById('btn-calc-to-watch').addEventListener('click', () => {
-    const symbol = document.getElementById('calc-symbol').value.trim().toUpperCase();
+    const mkt = document.getElementById('calc-market').value === 'HK' ? 'HK' : 'US';
+    const symbol = getCalcSymbol();
     const name = document.getElementById('calc-name').value.trim();
     const entry = parseFloat(document.getElementById('calc-entry').value);
     const stop = parseFloat(document.getElementById('calc-stop').value);
     const target = parseFloat(document.getElementById('calc-target').value);
+    const lotSize = mkt === 'HK' ? parseInt(document.getElementById('calc-lot-size').value, 10) || 100 : 1;
     openWatchSheet({
+      market: mkt,
+      lotSize,
       symbol,
       name,
       trigger: Number.isFinite(entry) ? entry : '',
@@ -1694,9 +1872,11 @@
 
   document.getElementById('btn-calc-to-pos').addEventListener('click', () => {
     if (!lastCalcResult || lastCalcResult.shares <= 0) return;
-    const symbol = document.getElementById('calc-symbol').value.trim().toUpperCase();
+    const symbol = getCalcSymbol();
     const name = document.getElementById('calc-name').value.trim();
     openPositionSheet({
+      market: lastCalcResult.market,
+      lotSize: lastCalcResult.lotSize,
       symbol,
       name,
       shares: lastCalcResult.shares,
@@ -1712,17 +1892,20 @@
 
   // Settings bindings
   document.getElementById('btn-toggle-color').addEventListener('click', () => {
-    state.settings.colorMode = state.settings.colorMode === 'tw' ? 'us' : 'tw';
+    state.settings.colorMode = state.settings.colorMode === 'us' ? 'tw' : 'us';
     saveState();
     renderAll();
-    showToast(state.settings.colorMode === 'tw' ? '已切換為台股紅漲綠跌' : '已切換為美股綠漲紅跌');
+    showToast(state.settings.colorMode === 'us' ? '已切換為綠漲紅跌（美港預設）' : '已切換為紅漲綠跌');
   });
 
   document.getElementById('btn-toggle-currency').addEventListener('click', () => {
-    state.settings.currency = state.settings.currency === 'TWD' ? 'USD' : 'TWD';
+    const prev = state.settings.currency;
+    const next = prev === 'USD' ? 'HKD' : 'USD';
+    state.settings.capital = Math.round(convertCurrency(state.settings.capital, prev, next));
+    state.settings.currency = next;
     saveState();
     renderAll();
-    showToast(state.settings.currency === 'USD' ? '已切換為美股 USD 模式' : '已切換為台股 TWD 模式');
+    showToast(next === 'HKD' ? '已切換為港幣 HK$ 計價' : '已切換為美元 US$ 計價');
   });
 
   document.getElementById('btn-edit-fee').addEventListener('click', openFeeSettingsSheet);
@@ -1733,7 +1916,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `trading-cockpit-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `trading-cockpit-ushk-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('已匯出 JSON 備份檔');
@@ -1772,7 +1955,7 @@
     state = createDemoState();
     saveState();
     renderAll();
-    showToast('已重新載入示範資料');
+    showToast('已重新載入美股・港股示範資料');
   });
 
   document.getElementById('btn-clear-all').addEventListener('click', () => {
@@ -1791,8 +1974,10 @@
     document.getElementById('btn-cancel-clear').addEventListener('click', closeSheet);
     document.getElementById('btn-confirm-clear').addEventListener('click', () => {
       const cap = state.settings.capital;
+      const curr = state.settings.currency;
       state = createEmptyState();
       state.settings.capital = cap;
+      state.settings.currency = curr;
       saveState();
       closeSheet();
       renderAll();
